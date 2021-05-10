@@ -3839,12 +3839,24 @@ void mbedtls_ssl_init( mbedtls_ssl_context *ssl )
  * Setup an SSL context
  */
 
+#if defined(MBEDTLS_STATIC_SSL_BUFFERS)
 static char g_in_buf[MBEDTLS_SSL_IN_BUFFER_LEN];
 static char g_out_buf[MBEDTLS_SSL_OUT_BUFFER_LEN];
+static int ssl_singleton_guard = 0;
+#endif
 
 int mbedtls_ssl_setup( mbedtls_ssl_context *ssl,
                        const mbedtls_ssl_config *conf )
 {
+#if defined(MBEDTLS_STATIC_SSL_BUFFERS)
+    if (ssl_singleton_guard) {
+        /* When static SSL buffers are used, only one instance can be created */
+        return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+    }
+    else {
+        ssl_singleton_guard = 1;
+    }
+#endif
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
     size_t in_buf_len = MBEDTLS_SSL_IN_BUFFER_LEN;
     size_t out_buf_len = MBEDTLS_SSL_OUT_BUFFER_LEN;
@@ -3861,8 +3873,13 @@ int mbedtls_ssl_setup( mbedtls_ssl_context *ssl,
 #if defined(MBEDTLS_SSL_VARIABLE_BUFFER_LENGTH)
     ssl->in_buf_len = in_buf_len;
 #endif
-    //ssl->in_buf = mbedtls_calloc( 1, in_buf_len );
+
+#if defined(MBEDTLS_STATIC_SSL_BUFFERS)
     ssl->in_buf=g_in_buf;
+#else
+    ssl->in_buf = mbedtls_calloc( 1, in_buf_len );
+#endif
+    
     if( ssl->in_buf == NULL )
     {
         MBEDTLS_SSL_DEBUG_MSG( 1, ( "alloc(%" MBEDTLS_PRINTF_SIZET " bytes) failed", in_buf_len ) );
@@ -3873,8 +3890,13 @@ int mbedtls_ssl_setup( mbedtls_ssl_context *ssl,
 #if defined(MBEDTLS_SSL_VARIABLE_BUFFER_LENGTH)
     ssl->out_buf_len = out_buf_len;
 #endif
-    //ssl->out_buf = mbedtls_calloc( 1, out_buf_len );
+
+#if defined(MBEDTLS_STATIC_SSL_BUFFERS)
     ssl->out_buf = g_out_buf;
+#else  
+    ssl->out_buf = mbedtls_calloc( 1, out_buf_len );
+#endif
+    
     if( ssl->out_buf == NULL )
     {
         MBEDTLS_SSL_DEBUG_MSG( 1, ( "alloc(%" MBEDTLS_PRINTF_SIZET " bytes) failed", out_buf_len ) );
@@ -3894,8 +3916,12 @@ int mbedtls_ssl_setup( mbedtls_ssl_context *ssl,
     return( 0 );
 
 error:
+#if !defined(MBEDTLS_STATIC_SSL_BUFFERS)
     mbedtls_free( ssl->in_buf );
     mbedtls_free( ssl->out_buf );
+#else
+    ssl_singleton_guard = 0;
+#endif
 
     ssl->conf = NULL;
 
@@ -6752,6 +6778,10 @@ int mbedtls_ssl_context_load( mbedtls_ssl_context *context,
  */
 void mbedtls_ssl_free( mbedtls_ssl_context *ssl )
 {
+#if defined(MBEDTLS_STATIC_SSL_BUFFERS)
+    ssl_singleton_guard = 0;
+#endif
+
     if( ssl == NULL )
         return;
 
@@ -6766,7 +6796,9 @@ void mbedtls_ssl_free( mbedtls_ssl_context *ssl )
 #endif
 
         mbedtls_platform_zeroize( ssl->out_buf, out_buf_len );
+#if !defined(MBEDTLS_STATIC_SSL_BUFFERS)
         mbedtls_free( ssl->out_buf );
+#endif
         ssl->out_buf = NULL;
     }
 
@@ -6779,7 +6811,9 @@ void mbedtls_ssl_free( mbedtls_ssl_context *ssl )
 #endif
 
         mbedtls_platform_zeroize( ssl->in_buf, in_buf_len );
+#if !defined(MBEDTLS_STATIC_SSL_BUFFERS)
         mbedtls_free( ssl->in_buf );
+#endif
         ssl->in_buf = NULL;
     }
 
